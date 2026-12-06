@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.DS_Store
+campus.db-wal
+campus.db-shm
+
+# Private campus data
+campus.db
+*.db
+student_photos/
+*.zip
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
