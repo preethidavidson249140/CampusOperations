@@ -9,9 +9,9 @@ from datetime import datetime, date, time
 from database import fetch_all, execute_write
 
 
-# --------------------------------------------------
+# ==================================================
 # 1. EVENT CREATION
-# --------------------------------------------------
+# ==================================================
 
 def create_event_page(role):
 
@@ -123,67 +123,59 @@ def create_event_page(role):
             errors.append("Registration deadline cannot be in the past.")
 
         if errors:
-
             for error in errors:
                 st.error(error)
+            return
 
-        else:
+        max_value = max_participants if max_participants > 0 else None
 
-            max_value = (
-                max_participants
-                if max_participants > 0
-                else None
-            )
+        try:
 
-            try:
-
-                execute_write("""
-                    INSERT INTO events (
-                        title,
-                        description,
-                        category,
-                        created_by,
-                        start_datetime,
-                        end_datetime,
-                        registration_deadline,
-                        max_participants,
-                        registration_type,
-                        status
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
-                """, (
-                    title.strip(),
-                    description.strip(),
+            execute_write("""
+                INSERT INTO events (
+                    title,
+                    description,
                     category,
-                    coordinator.strip(),
-                    start_datetime.isoformat(timespec="minutes"),
-                    end_datetime.isoformat(timespec="minutes"),
-                    deadline_datetime.isoformat(timespec="minutes"),
-                    max_value,
-                    registration_type
-                ))
-
-                st.success(
-                    "Event submitted successfully! "
-                    "Waiting for administrator approval."
+                    created_by,
+                    start_datetime,
+                    end_datetime,
+                    registration_deadline,
+                    max_participants,
+                    registration_type,
+                    status
                 )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
+            """, (
+                title.strip(),
+                description.strip(),
+                category,
+                coordinator.strip(),
+                start_datetime.isoformat(timespec="minutes"),
+                end_datetime.isoformat(timespec="minutes"),
+                deadline_datetime.isoformat(timespec="minutes"),
+                max_value,
+                registration_type
+            ))
 
-            except Exception as exc:
-                st.error(f"Could not create event: {exc}")
+            st.success(
+                "Event submitted successfully! Waiting for HOD approval."
+            )
+            st.rerun()
+
+        except Exception as exc:
+            st.error(f"Could not create event: {exc}")
 
 
-# --------------------------------------------------
-# 2. EVENT APPROVAL
-# --------------------------------------------------
+# ==================================================
+# 2. EVENT APPROVAL - HOD ONLY
+# ==================================================
 
 def event_approval_page(role):
 
-    st.subheader("Event Approval")
+    st.subheader("HOD Event Approval Dashboard")
 
-    if role != "Campus Administrator":
-        st.warning(
-            "Only Campus Administrators can approve events."
-        )
+    if role != "HOD":
+        st.error("Only HOD can approve or reject events.")
         return
 
     events = fetch_all("""
@@ -194,8 +186,10 @@ def event_approval_page(role):
     """)
 
     if not events:
-        st.info("No pending events available.")
+        st.success("No pending events. All submitted events have been reviewed.")
         return
+
+    st.info(f"{len(events)} event(s) waiting for HOD approval.")
 
     for event in events:
 
@@ -208,14 +202,11 @@ def event_approval_page(role):
             st.write("Description:", event["description"])
             st.write("Start:", event["start_datetime"])
             st.write("End:", event["end_datetime"])
-            st.write(
-                "Registration Type:",
-                event["registration_type"]
-            )
+            st.write("Registration Type:", event["registration_type"])
 
             note = st.text_area(
-                "Approval / Rejection Note",
-                key=f"approval_note_{event['event_id']}"
+                "HOD Approval / Rejection Remarks",
+                key=f"hod_approval_note_{event['event_id']}"
             )
 
             col1, col2 = st.columns(2)
@@ -223,54 +214,48 @@ def event_approval_page(role):
             with col1:
 
                 if st.button(
-                    "Approve",
-                    key=f"approve_{event['event_id']}",
+                    "Approve Event",
+                    key=f"hod_approve_{event['event_id']}",
                     type="primary"
                 ):
 
                     execute_write("""
                         UPDATE events
                         SET status = 'Approved',
-                            approved_by = ?,
+                            approved_by = 'HOD',
                             approval_note = ?,
                             updated_at = CURRENT_TIMESTAMP
                         WHERE event_id = ?
-                    """, (
-                        role,
-                        note,
-                        event["event_id"]
-                    ))
+                        AND status = 'Pending'
+                    """, (note.strip(), event["event_id"]))
 
-                    st.success("Event approved successfully!")
+                    st.success("Event approved by HOD!")
                     st.rerun()
 
             with col2:
 
                 if st.button(
-                    "Reject",
-                    key=f"reject_{event['event_id']}"
+                    "Reject Event",
+                    key=f"hod_reject_{event['event_id']}"
                 ):
 
                     execute_write("""
                         UPDATE events
                         SET status = 'Rejected',
-                            approved_by = ?,
+                            approved_by = 'HOD',
                             approval_note = ?,
                             updated_at = CURRENT_TIMESTAMP
                         WHERE event_id = ?
-                    """, (
-                        role,
-                        note,
-                        event["event_id"]
-                    ))
+                        AND status = 'Pending'
+                    """, (note.strip(), event["event_id"]))
 
-                    st.warning("Event rejected.")
+                    st.warning("Event rejected by HOD.")
                     st.rerun()
 
 
-# --------------------------------------------------
+# ==================================================
 # 3. ONLINE REGISTRATION
-# --------------------------------------------------
+# ==================================================
 
 def online_registration_page(role):
 
@@ -284,9 +269,7 @@ def online_registration_page(role):
     """)
 
     if not events:
-        st.info(
-            "No approved events are available for registration."
-        )
+        st.info("No approved events are available for registration.")
         return
 
     event_options = {
@@ -302,15 +285,8 @@ def online_registration_page(role):
 
     selected_event = event_options[selected_label]
 
-    st.write(
-        "**Registration Type:**",
-        selected_event["registration_type"]
-    )
-
-    st.write(
-        "**Registration Deadline:**",
-        selected_event["registration_deadline"]
-    )
+    st.write("**Registration Type:**", selected_event["registration_type"])
+    st.write("**Registration Deadline:**", selected_event["registration_deadline"])
 
     deadline = datetime.fromisoformat(
         selected_event["registration_deadline"]
@@ -322,10 +298,8 @@ def online_registration_page(role):
 
     if selected_event["registration_type"] == "Both":
         allowed_types = ["Individual", "Team"]
-
     elif selected_event["registration_type"] == "Team":
         allowed_types = ["Team"]
-
     else:
         allowed_types = ["Individual"]
 
@@ -348,7 +322,6 @@ def online_registration_page(role):
 
         if participant_type == "Team":
 
-            st.success("Team Registration Selected!")
             st.markdown("### Team Details")
 
             team_name = st.text_input("Team Name *")
@@ -381,10 +354,8 @@ def online_registration_page(role):
                 errors.append("Team code is required.")
 
         if errors:
-
             for error in errors:
                 st.error(error)
-
             return
 
         if datetime.now() > deadline:
@@ -447,17 +418,14 @@ def online_registration_page(role):
         except Exception as exc:
 
             if "UNIQUE constraint failed" in str(exc):
-                st.error(
-                    "This email is already registered for this event."
-                )
-
+                st.error("This email is already registered for this event.")
             else:
                 st.error(f"Registration failed: {exc}")
 
 
-# --------------------------------------------------
+# ==================================================
 # 4. PARTICIPANT MANAGEMENT
-# --------------------------------------------------
+# ==================================================
 
 def participant_management_page(role):
 
@@ -465,12 +433,10 @@ def participant_management_page(role):
 
     if role not in [
         "Campus Administrator",
-        "Event Coordinator"
+        "Event Coordinator",
+        "HOD"
     ]:
-
-        st.warning(
-            "You are not authorized to manage participants."
-        )
+        st.warning("You are not authorized to manage participants.")
         return
 
     events = fetch_all("""
@@ -484,8 +450,7 @@ def participant_management_page(role):
         return
 
     event_options = {
-        f"{event['title']} (ID: {event['event_id']})":
-        event["event_id"]
+        f"{event['title']} (ID: {event['event_id']})": event["event_id"]
         for event in events
     }
 
@@ -526,12 +491,10 @@ def participant_management_page(role):
     params = []
 
     if selected_event != "All Events":
-
         query += " AND r.event_id = ?"
         params.append(event_options[selected_event])
 
     if status_filter != "All":
-
         query += " AND r.registration_status = ?"
         params.append(status_filter)
 
@@ -557,9 +520,7 @@ def participant_management_page(role):
     st.metric("Total Participants", len(participants))
 
     if not participants:
-        st.info(
-            "No participants found for the selected filters."
-        )
+        st.info("No participants found for the selected filters.")
         return
 
     participant_data = [
@@ -584,9 +545,7 @@ def participant_management_page(role):
         hide_index=True
     )
 
-    csv_data = pd.DataFrame(
-        participant_data
-    ).to_csv(index=False)
+    csv_data = pd.DataFrame(participant_data).to_csv(index=False)
 
     st.download_button(
         "Download Participants CSV",
@@ -597,9 +556,9 @@ def participant_management_page(role):
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # 5. EVENT SCHEDULING
-# --------------------------------------------------
+# ==================================================
 
 def event_scheduling_page(role):
 
@@ -607,7 +566,8 @@ def event_scheduling_page(role):
 
     can_manage = role in [
         "Campus Administrator",
-        "Event Coordinator"
+        "Event Coordinator",
+        "HOD"
     ]
 
     events = fetch_all("""
@@ -622,8 +582,7 @@ def event_scheduling_page(role):
         return
 
     event_options = {
-        f"{event['title']} (ID: {event['event_id']})":
-        dict(event)
+        f"{event['title']} (ID: {event['event_id']})": dict(event)
         for event in events
     }
 
@@ -642,17 +601,10 @@ def event_scheduling_page(role):
 
         st.markdown("### Add Event Session")
 
-        event_start = datetime.fromisoformat(
-            selected_event["start_datetime"]
-        )
+        event_start = datetime.fromisoformat(selected_event["start_datetime"])
+        event_end = datetime.fromisoformat(selected_event["end_datetime"])
 
-        event_end = datetime.fromisoformat(
-            selected_event["end_datetime"]
-        )
-
-        with st.form(
-            key=f"schedule_form_{selected_event['event_id']}"
-        ):
+        with st.form(key=f"schedule_form_{selected_event['event_id']}"):
 
             session_title = st.text_input("Session Title *")
 
@@ -664,36 +616,24 @@ def event_scheduling_page(role):
 
             session_start = st.time_input(
                 "Session Start Time",
-                value=event_start.time().replace(
-                    second=0, microsecond=0
-                ),
+                value=event_start.time().replace(second=0, microsecond=0),
                 key=f"session_start_{selected_event['event_id']}"
             )
 
             session_end = st.time_input(
                 "Session End Time",
-                value=event_end.time().replace(
-                    second=0, microsecond=0
-                ),
+                value=event_end.time().replace(second=0, microsecond=0),
                 key=f"session_end_{selected_event['event_id']}"
             )
 
             description = st.text_area("Session Description")
 
-            submitted = st.form_submit_button(
-                "Add Session",
-                type="primary"
-            )
+            submitted = st.form_submit_button("Add Session", type="primary")
 
         if submitted:
 
-            start_datetime = datetime.combine(
-                session_date, session_start
-            )
-
-            end_datetime = datetime.combine(
-                session_date, session_end
-            )
+            start_datetime = datetime.combine(session_date, session_start)
+            end_datetime = datetime.combine(session_date, session_end)
 
             errors = []
 
@@ -701,20 +641,12 @@ def event_scheduling_page(role):
                 errors.append("Session title is required.")
 
             if end_datetime <= start_datetime:
-                errors.append(
-                    "Session end time must be after start time."
-                )
+                errors.append("Session end time must be after start time.")
 
-            if (
-                start_datetime < event_start
-                or end_datetime > event_end
-            ):
-                errors.append(
-                    "Session must be within the event start and end times."
-                )
+            if start_datetime < event_start or end_datetime > event_end:
+                errors.append("Session must be within the event start and end times.")
 
             if errors:
-
                 for error in errors:
                     st.error(error)
 
@@ -746,15 +678,10 @@ def event_scheduling_page(role):
                     st.error(f"Could not add session: {exc}")
 
     st.divider()
-
     st.markdown("### Event Schedule")
 
     schedules = fetch_all("""
-        SELECT
-            session_title,
-            start_datetime,
-            end_datetime,
-            description
+        SELECT session_title, start_datetime, end_datetime, description
         FROM event_schedules
         WHERE event_id = ?
         ORDER BY start_datetime
@@ -774,16 +701,12 @@ def event_scheduling_page(role):
         for session in schedules
     ]
 
-    st.dataframe(
-        schedule_data,
-        use_container_width=True,
-        hide_index=True
-    )
+    st.dataframe(schedule_data, use_container_width=True, hide_index=True)
 
 
-# --------------------------------------------------
+# ==================================================
 # 6. VENUE BOOKING
-# --------------------------------------------------
+# ==================================================
 
 def venue_booking_page(role):
 
@@ -791,15 +714,17 @@ def venue_booking_page(role):
 
     can_manage = role in [
         "Campus Administrator",
-        "Event Coordinator"
+        "Event Coordinator",
+        "HOD"
+    ]
+
+    can_approve_booking = role in [
+        "Campus Administrator",
+        "HOD"
     ]
 
     events = fetch_all("""
-        SELECT
-            event_id,
-            title,
-            start_datetime,
-            end_datetime
+        SELECT event_id, title, start_datetime, end_datetime
         FROM events
         WHERE status = 'Approved'
         ORDER BY start_datetime
@@ -810,8 +735,7 @@ def venue_booking_page(role):
         return
 
     event_options = {
-        f"{event['title']} (ID: {event['event_id']})":
-        dict(event)
+        f"{event['title']} (ID: {event['event_id']})": dict(event)
         for event in events
     }
 
@@ -823,13 +747,8 @@ def venue_booking_page(role):
 
     selected_event = event_options[selected_label]
 
-    event_start = datetime.fromisoformat(
-        selected_event["start_datetime"]
-    )
-
-    event_end = datetime.fromisoformat(
-        selected_event["end_datetime"]
-    )
+    event_start = datetime.fromisoformat(selected_event["start_datetime"])
+    event_end = datetime.fromisoformat(selected_event["end_datetime"])
 
     st.write("**Event Start:**", selected_event["start_datetime"])
     st.write("**Event End:**", selected_event["end_datetime"])
@@ -839,37 +758,25 @@ def venue_booking_page(role):
         st.markdown("### Request Venue Booking")
 
         rooms = fetch_all("""
-            SELECT
-                room_id,
-                code,
-                room_type,
-                floor,
-                capacity,
-                amenities,
-                live_status
+            SELECT room_id, code, room_type, floor, capacity,
+                   amenities, live_status
             FROM classrooms
             WHERE live_status = 'Available'
             ORDER BY code
         """)
 
         if not rooms:
-
-            st.warning(
-                "No available classrooms or laboratories."
-            )
+            st.warning("No available rooms.")
 
         else:
 
             room_options = {
-                f"{room['code']} - {room['room_type']} "
-                f"(Capacity: {room['capacity']})":
+                f"{room['code']} - {room['room_type']} (Capacity: {room['capacity']})":
                 dict(room)
                 for room in rooms
             }
 
-            with st.form(
-                key=f"venue_booking_form_{selected_event['event_id']}"
-            ):
+            with st.form(key=f"venue_booking_form_{selected_event['event_id']}"):
 
                 selected_room_label = st.selectbox(
                     "Select Venue",
@@ -884,17 +791,13 @@ def venue_booking_page(role):
 
                 booking_start = st.time_input(
                     "Booking Start Time",
-                    value=event_start.time().replace(
-                        second=0, microsecond=0
-                    ),
+                    value=event_start.time().replace(second=0, microsecond=0),
                     key=f"venue_start_{selected_event['event_id']}"
                 )
 
                 booking_end = st.time_input(
                     "Booking End Time",
-                    value=event_end.time().replace(
-                        second=0, microsecond=0
-                    ),
+                    value=event_end.time().replace(second=0, microsecond=0),
                     key=f"venue_end_{selected_event['event_id']}"
                 )
 
@@ -907,31 +810,18 @@ def venue_booking_page(role):
 
                 selected_room = room_options[selected_room_label]
 
-                start_datetime = datetime.combine(
-                    booking_date, booking_start
-                )
-
-                end_datetime = datetime.combine(
-                    booking_date, booking_end
-                )
+                start_datetime = datetime.combine(booking_date, booking_start)
+                end_datetime = datetime.combine(booking_date, booking_end)
 
                 errors = []
 
                 if end_datetime <= start_datetime:
-                    errors.append(
-                        "Booking end time must be after start time."
-                    )
+                    errors.append("Booking end time must be after start time.")
 
-                if (
-                    start_datetime < event_start
-                    or end_datetime > event_end
-                ):
-                    errors.append(
-                        "Booking must be within the event start and end times."
-                    )
+                if start_datetime < event_start or end_datetime > event_end:
+                    errors.append("Booking must be within the event start and end times.")
 
                 if errors:
-
                     for error in errors:
                         st.error(error)
 
@@ -951,10 +841,8 @@ def venue_booking_page(role):
                     ))
 
                     if conflicts:
-
                         st.error(
-                            "This venue already has a pending or "
-                            "confirmed booking during this time."
+                            "This venue already has a pending or confirmed booking during this time."
                         )
 
                     else:
@@ -977,24 +865,17 @@ def venue_booking_page(role):
                                 end_datetime.isoformat(timespec="minutes")
                             ))
 
-                            st.success(
-                                "Venue booking request submitted successfully!"
-                            )
-
-                            st.info(
-                                "Waiting for Campus Administrator confirmation."
-                            )
-
+                            st.success("Venue booking request submitted successfully!")
+                            st.info("Waiting for Campus Administrator or HOD confirmation.")
                             st.rerun()
 
                         except Exception as exc:
                             st.error(f"Booking failed: {exc}")
 
     st.divider()
-
     st.markdown("### Venue Booking Requests")
 
-    if role == "Campus Administrator":
+    if can_approve_booking:
 
         bookings = fetch_all("""
             SELECT
@@ -1030,7 +911,6 @@ def venue_booking_page(role):
         """, (selected_event["event_id"],))
 
     if not bookings:
-
         st.info("No venue booking requests available.")
 
     else:
@@ -1054,7 +934,7 @@ def venue_booking_page(role):
             hide_index=True
         )
 
-    if role == "Campus Administrator" and bookings:
+    if can_approve_booking and bookings:
 
         pending_bookings = [
             b for b in bookings
@@ -1066,8 +946,7 @@ def venue_booking_page(role):
             st.markdown("### Manage Booking Requests")
 
             booking_options = {
-                f"Booking {b['booking_id']} - "
-                f"{b['event_title']} - {b['room_code']}":
+                f"Booking {b['booking_id']} - {b['event_title']} - {b['room_code']}":
                 b["booking_id"]
                 for b in pending_bookings
             }
@@ -1118,181 +997,558 @@ def venue_booking_page(role):
                     st.rerun()
 
 
-# --------------------------------------------------
-# 7. MAIN EVENT MANAGEMENT NAVIGATION
-# --------------------------------------------------
+# ==================================================
+# 7. QR ATTENDANCE
+# ==================================================
 
-
-
-# --------------------------------------------------
-# 8. QR ATTENDANCE, NOTIFICATIONS, FEEDBACK, CERTIFICATES
-# --------------------------------------------------
 def qr_attendance_page(role):
+
     st.subheader("QR-based Attendance")
-    events = fetch_all("SELECT event_id, title FROM events ORDER BY start_datetime DESC")
-    if not events:
-        st.info("Create an event first.")
-        return
-    opts = {f"{r['title']} (#{r['event_id']})": r['event_id'] for r in events}
-    label = st.selectbox("Event", list(opts), key="attendance_event")
-    event_id = opts[label]
-    regs = fetch_all("""SELECT registration_id, participant_name, email, qr_token
-                        FROM event_registrations WHERE event_id=? AND registration_status!='Cancelled'
-                        ORDER BY participant_name""", (event_id,))
-    if not regs:
-        st.info("No registered participants.")
-        return
-    st.caption("Show the participant's QR code, scan it with a QR reader, then enter the decoded token below.")
-    participant_options = {f"{r['participant_name']} — {r['email']}": r for r in regs}
-    selected_participant_label = st.selectbox("Preview participant QR", list(participant_options), key="attendance_qr_preview")
-    selected_participant = participant_options[selected_participant_label]
-    qr_image = qrcode.make(selected_participant["qr_token"])
-    qr_buffer = io.BytesIO()
-    qr_image.save(qr_buffer, format="PNG")
-    st.image(qr_buffer.getvalue(), width=180, caption="Registration QR code")
-    token = st.text_input("Scanned QR token")
-    if st.button("Mark Attendance", type="primary"):
-        match = next((r for r in regs if r["qr_token"] == token.strip()), None)
-        if not match:
-            st.error("Token not found for this event.")
-        else:
-            existing = fetch_all("SELECT attendance_id FROM event_attendance WHERE registration_id=?", (match["registration_id"],))
-            if existing:
-                st.warning("Attendance was already recorded for this participant.")
-            else:
-                execute_write("""INSERT INTO event_attendance (registration_id, attendance_status, checked_in_at)
-                                 VALUES (?, 'Present', CURRENT_TIMESTAMP)""", (match["registration_id"],))
-                st.success(f"Attendance marked for {match['participant_name']}.")
-                st.rerun()
-    attendance = fetch_all("""SELECT r.participant_name, r.email, a.attendance_status, a.checked_in_at
-                              FROM event_registrations r LEFT JOIN event_attendance a
-                              ON a.registration_id=r.registration_id WHERE r.event_id=?""", (event_id,))
-    st.dataframe([dict(r) for r in attendance], use_container_width=True, hide_index=True)
 
+    events = fetch_all("""
+        SELECT event_id, title
+        FROM events
+        WHERE status = 'Approved'
+        ORDER BY start_datetime DESC
+    """)
 
-def event_notifications_page(role):
-    st.subheader("Event Notifications")
-    if role not in ("Campus Administrator", "Event Coordinator"):
-        email_lookup = st.text_input("Enter your registered email to view notifications")
-        if email_lookup.strip():
-            messages = fetch_all("""SELECT e.title, n.message, n.notification_type, n.sent_at
-                                    FROM event_notifications n JOIN events e ON e.event_id=n.event_id
-                                    WHERE lower(n.recipient_email)=lower(?)
-                                    ORDER BY n.notification_id DESC""", (email_lookup.strip(),))
-            if messages:
-                for item in messages:
-                    st.info(f"{item['title']} · {item['notification_type']}\\n\\n{item['message']}")
-            else:
-                st.info("No notifications found for this email.")
-        return
-    events = fetch_all("SELECT event_id, title FROM events ORDER BY start_datetime DESC")
-    if not events:
-        st.info("No events available.")
-        return
-    opts = {f"{r['title']} (#{r['event_id']})": r['event_id'] for r in events}
-    label = st.selectbox("Event", list(opts), key="notification_event")
-    event_id = opts[label]
-    with st.form("event_notification_form"):
-        message = st.text_area("Notification message *")
-        kind = st.selectbox("Type", ["General", "Schedule Change", "Reminder", "Venue Update"])
-        send = st.form_submit_button("Create In-app Notification")
-    if send:
-        if not message.strip():
-            st.error("Enter a message.")
-        else:
-            recipients = fetch_all("""SELECT email FROM event_registrations
-                                      WHERE event_id=? AND registration_status!='Cancelled'""", (event_id,))
-            for recipient in recipients:
-                execute_write("""INSERT INTO event_notifications
-                    (event_id, recipient_email, message, notification_type, sent_at, delivery_status)
-                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'Sent')""",
-                    (event_id, recipient["email"], message.strip(), kind))
-            st.success(f"In-app notification recorded for {len(recipients)} registered participant(s).")
-    notes = fetch_all("""SELECT recipient_email, message, notification_type, sent_at, delivery_status
-                         FROM event_notifications WHERE event_id=? ORDER BY notification_id DESC""", (event_id,))
-    if notes:
-        st.dataframe([dict(n) for n in notes], use_container_width=True, hide_index=True)
-    st.caption("These are in-app database notifications, not SMS or email delivery.")
-
-
-def event_feedback_page(role):
-    st.subheader("Event Feedback")
-    events = fetch_all("""SELECT event_id, title FROM events
-                          WHERE status IN ('Approved','Completed') ORDER BY start_datetime DESC""")
     if not events:
         st.info("No approved events available.")
         return
-    opts = {f"{r['title']} (#{r['event_id']})": r['event_id'] for r in events}
-    label = st.selectbox("Event", list(opts), key="feedback_event")
+
+    opts = {
+        f"{r['title']} (#{r['event_id']})": r['event_id']
+        for r in events
+    }
+
+    label = st.selectbox("Event", list(opts), key="attendance_event")
     event_id = opts[label]
-    with st.form("event_feedback_form"):
-        email = st.text_input("Registered email address")
-        rating = st.slider("Rating", 1, 5, 5)
-        comments = st.text_area("Comments")
-        submit = st.form_submit_button("Submit Feedback")
-    if submit:
-        reg = fetch_all("""SELECT registration_id FROM event_registrations
-                           WHERE event_id=? AND lower(email)=lower(?)""", (event_id, email.strip()))
-        if not reg:
-            st.error("No registration found for this email and event.")
-        else:
-            try:
-                execute_write("""INSERT INTO event_feedback (event_id, registration_id, rating, comments)
-                                 VALUES (?, ?, ?, ?)""", (event_id, reg[0]["registration_id"], rating, comments.strip()))
-                st.success("Thank you. Feedback submitted.")
-            except Exception:
-                st.warning("Feedback has already been submitted for this registration.")
-    if role in ("Campus Administrator", "Event Coordinator"):
-        feedback = fetch_all("""SELECT r.participant_name, f.rating, f.comments, f.submitted_at
-                                FROM event_feedback f JOIN event_registrations r
-                                ON r.registration_id=f.registration_id WHERE f.event_id=?
-                                ORDER BY f.submitted_at DESC""", (event_id,))
-        if feedback:
-            st.dataframe([dict(x) for x in feedback], use_container_width=True, hide_index=True)
 
+    regs = fetch_all("""
+        SELECT registration_id, participant_name, email, qr_token
+        FROM event_registrations
+        WHERE event_id = ?
+        AND registration_status != 'Cancelled'
+        ORDER BY participant_name
+    """, (event_id,))
 
-def certificate_generation_page(role):
-    st.subheader("Certificate Generation")
-    if role not in ("Campus Administrator", "Event Coordinator"):
-        st.warning("Only event staff can generate certificates.")
+    if not regs:
+        st.info("No registered participants.")
         return
-    events = fetch_all("SELECT event_id, title, status FROM events ORDER BY start_datetime DESC")
+
+    st.caption(
+        "Show the participant's QR code, scan it with a QR reader, "
+        "then enter the decoded token below."
+    )
+
+    participant_options = {
+        f"{r['participant_name']} — {r['email']}": r
+        for r in regs
+    }
+
+    selected_participant_label = st.selectbox(
+        "Preview participant QR",
+        list(participant_options),
+        key="attendance_qr_preview"
+    )
+
+    selected_participant = participant_options[selected_participant_label]
+
+    qr_image = qrcode.make(selected_participant["qr_token"])
+    qr_buffer = io.BytesIO()
+    qr_image.save(qr_buffer, format="PNG")
+
+    st.image(
+        qr_buffer.getvalue(),
+        width=180,
+        caption="Registration QR code"
+    )
+
+    token = st.text_input("Scanned QR token")
+
+    if st.button("Mark Attendance", type="primary"):
+
+        match = next(
+            (r for r in regs if r["qr_token"] == token.strip()),
+            None
+        )
+
+        if not match:
+            st.error("Token not found for this event.")
+
+        else:
+
+            existing = fetch_all("""
+                SELECT attendance_id
+                FROM event_attendance
+                WHERE registration_id = ?
+            """, (match["registration_id"],))
+
+            if existing:
+                st.warning(
+                    "Attendance was already recorded for this participant."
+                )
+
+            else:
+
+                execute_write("""
+                    INSERT INTO event_attendance (
+                        registration_id,
+                        attendance_status,
+                        checked_in_at
+                    )
+                    VALUES (?, 'Present', CURRENT_TIMESTAMP)
+                """, (match["registration_id"],))
+
+                st.success(
+                    f"Attendance marked for {match['participant_name']}."
+                )
+                st.rerun()
+
+    attendance = fetch_all("""
+        SELECT
+            r.participant_name,
+            r.email,
+            a.attendance_status,
+            a.checked_in_at
+        FROM event_registrations r
+        LEFT JOIN event_attendance a
+        ON a.registration_id = r.registration_id
+        WHERE r.event_id = ?
+    """, (event_id,))
+
+    st.dataframe(
+        [dict(r) for r in attendance],
+        use_container_width=True,
+        hide_index=True
+    )
+
+
+# ==================================================
+# 8. EVENT NOTIFICATIONS
+# ==================================================
+
+def event_notifications_page(role):
+
+    st.subheader("Event Notifications")
+
+    staff_roles = [
+        "Campus Administrator",
+        "Event Coordinator",
+        "HOD"
+    ]
+
+    # STUDENT VIEW
+    if role not in staff_roles:
+
+        email_lookup = st.text_input(
+            "Enter your registered email to view notifications"
+        )
+
+        if email_lookup.strip():
+
+            messages = fetch_all("""
+                SELECT
+                    e.title,
+                    n.message,
+                    n.notification_type,
+                    n.sent_at
+                FROM event_notifications n
+                JOIN events e ON e.event_id = n.event_id
+                WHERE lower(n.recipient_email) = lower(?)
+                ORDER BY n.notification_id DESC
+            """, (email_lookup.strip(),))
+
+            if messages:
+
+                for item in messages:
+
+                    st.info(
+                        f"{item['title']} · {item['notification_type']}\n\n"
+                        f"{item['message']}"
+                    )
+
+            else:
+                st.info("No notifications found for this email.")
+
+        return
+
+    # STAFF AND HOD NOTIFICATION MANAGEMENT
+
+    events = fetch_all("""
+        SELECT event_id, title
+        FROM events
+        ORDER BY start_datetime DESC
+    """)
+
     if not events:
         st.info("No events available.")
         return
-    opts = {f"{r['title']} (#{r['event_id']}) — {r['status']}": r['event_id'] for r in events}
-    label = st.selectbox("Event", list(opts), key="certificate_event")
+
+    opts = {
+        f"{r['title']} (#{r['event_id']})": r['event_id']
+        for r in events
+    }
+
+    label = st.selectbox(
+        "Event",
+        list(opts),
+        key="notification_event"
+    )
+
     event_id = opts[label]
-    present = fetch_all("""SELECT r.registration_id, r.participant_name, e.title
-                           FROM event_registrations r
-                           JOIN events e ON e.event_id=r.event_id
-                           JOIN event_attendance a ON a.registration_id=r.registration_id
-                           WHERE r.event_id=? AND a.attendance_status='Present'
-                           ORDER BY r.participant_name""", (event_id,))
-    if not present:
-        st.info("No participants marked Present. Record attendance first.")
-        return
-    st.write(f"Eligible participants: {len(present)}")
-    for participant in present:
-        code_row = fetch_all("SELECT certificate_code FROM event_certificates WHERE registration_id=?", (participant["registration_id"],))
-        if code_row:
-            code = code_row[0]["certificate_code"]
+
+    with st.form("event_notification_form"):
+
+        message = st.text_area("Notification message *")
+
+        kind = st.selectbox(
+            "Type",
+            [
+                "General",
+                "Schedule Change",
+                "Reminder",
+                "Venue Update"
+            ]
+        )
+
+        send = st.form_submit_button(
+            "Create In-app Notification"
+        )
+
+    if send:
+
+        if not message.strip():
+            st.error("Enter a message.")
+
         else:
+
+            recipients = fetch_all("""
+                SELECT email
+                FROM event_registrations
+                WHERE event_id = ?
+                AND registration_status != 'Cancelled'
+            """, (event_id,))
+
+            for recipient in recipients:
+
+                execute_write("""
+                    INSERT INTO event_notifications (
+                        event_id,
+                        recipient_email,
+                        message,
+                        notification_type,
+                        sent_at,
+                        delivery_status
+                    )
+                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'Sent')
+                """, (
+                    event_id,
+                    recipient["email"],
+                    message.strip(),
+                    kind
+                ))
+
+            st.success(
+                f"In-app notification recorded for "
+                f"{len(recipients)} registered participant(s)."
+            )
+
+    notes = fetch_all("""
+        SELECT
+            recipient_email,
+            message,
+            notification_type,
+            sent_at,
+            delivery_status
+        FROM event_notifications
+        WHERE event_id = ?
+        ORDER BY notification_id DESC
+    """, (event_id,))
+
+    if notes:
+
+        st.markdown("### Notification History")
+
+        st.dataframe(
+            [dict(n) for n in notes],
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.caption(
+        "These are in-app database notifications, not SMS or email delivery."
+    )
+
+
+# ==================================================
+# 9. EVENT FEEDBACK
+# ==================================================
+
+def event_feedback_page(role):
+
+    st.subheader("Event Feedback")
+
+    events = fetch_all("""
+        SELECT event_id, title
+        FROM events
+        WHERE status IN ('Approved', 'Completed')
+        ORDER BY start_datetime DESC
+    """)
+
+    if not events:
+        st.info("No approved events available.")
+        return
+
+    opts = {
+        f"{r['title']} (#{r['event_id']})": r['event_id']
+        for r in events
+    }
+
+    label = st.selectbox(
+        "Event",
+        list(opts),
+        key="feedback_event"
+    )
+
+    event_id = opts[label]
+
+    # STUDENT FEEDBACK SUBMISSION
+
+    if role == "Student":
+
+        with st.form("event_feedback_form"):
+
+            email = st.text_input("Registered email address")
+            rating = st.slider("Rating", 1, 5, 5)
+            comments = st.text_area("Comments")
+
+            submit = st.form_submit_button("Submit Feedback")
+
+        if submit:
+
+            reg = fetch_all("""
+                SELECT registration_id
+                FROM event_registrations
+                WHERE event_id = ?
+                AND lower(email) = lower(?)
+            """, (event_id, email.strip()))
+
+            if not reg:
+                st.error(
+                    "No registration found for this email and event."
+                )
+
+            else:
+
+                try:
+
+                    execute_write("""
+                        INSERT INTO event_feedback (
+                            event_id,
+                            registration_id,
+                            rating,
+                            comments
+                        )
+                        VALUES (?, ?, ?, ?)
+                    """, (
+                        event_id,
+                        reg[0]["registration_id"],
+                        rating,
+                        comments.strip()
+                    ))
+
+                    st.success("Thank you. Feedback submitted.")
+
+                except Exception:
+                    st.warning(
+                        "Feedback has already been submitted for this registration."
+                    )
+
+    # STAFF AND HOD FEEDBACK VIEW
+
+    if role in [
+        "Campus Administrator",
+        "Event Coordinator",
+        "HOD"
+    ]:
+
+        feedback = fetch_all("""
+            SELECT
+                r.participant_name,
+                r.email,
+                f.rating,
+                f.comments,
+                f.submitted_at
+            FROM event_feedback f
+            JOIN event_registrations r
+            ON r.registration_id = f.registration_id
+            WHERE f.event_id = ?
+            ORDER BY f.submitted_at DESC
+        """, (event_id,))
+
+        if feedback:
+
+            st.markdown("### Participant Feedback")
+
+            st.dataframe(
+                [dict(x) for x in feedback],
+                use_container_width=True,
+                hide_index=True
+            )
+
+            average = sum(
+                int(item["rating"]) for item in feedback
+            ) / len(feedback)
+
+            st.metric(
+                "Average Event Rating",
+                f"{average:.1f} / 5"
+            )
+
+        else:
+            st.info("No feedback submitted for this event yet.")
+
+
+# ==================================================
+# 10. CERTIFICATE GENERATION
+# ==================================================
+
+def certificate_generation_page(role):
+
+    st.subheader("Certificate Generation")
+
+    if role not in (
+        "Campus Administrator",
+        "Event Coordinator",
+        "HOD"
+    ):
+        st.warning(
+            "Only event management staff can generate certificates."
+        )
+        return
+
+    events = fetch_all("""
+        SELECT event_id, title, status
+        FROM events
+        ORDER BY start_datetime DESC
+    """)
+
+    if not events:
+        st.info("No events available.")
+        return
+
+    opts = {
+        f"{r['title']} (#{r['event_id']}) — {r['status']}":
+        r['event_id']
+        for r in events
+    }
+
+    label = st.selectbox(
+        "Event",
+        list(opts),
+        key="certificate_event"
+    )
+
+    event_id = opts[label]
+
+    present = fetch_all("""
+        SELECT
+            r.registration_id,
+            r.participant_name,
+            e.title
+        FROM event_registrations r
+        JOIN events e ON e.event_id = r.event_id
+        JOIN event_attendance a
+        ON a.registration_id = r.registration_id
+        WHERE r.event_id = ?
+        AND a.attendance_status = 'Present'
+        ORDER BY r.participant_name
+    """, (event_id,))
+
+    if not present:
+        st.info(
+            "No participants marked Present. Record attendance first."
+        )
+        return
+
+    st.write(f"Eligible participants: {len(present)}")
+
+    for participant in present:
+
+        code_row = fetch_all("""
+            SELECT certificate_code
+            FROM event_certificates
+            WHERE registration_id = ?
+        """, (participant["registration_id"],))
+
+        if code_row:
+
+            code = code_row[0]["certificate_code"]
+
+        else:
+
             code = "CAMPUS-" + uuid.uuid4().hex[:10].upper()
-            execute_write("""INSERT INTO event_certificates (registration_id, certificate_code)
-                             VALUES (?, ?)""", (participant["registration_id"], code))
-        html = f"""<!doctype html><html><head><meta charset='utf-8'><title>Certificate</title>
-        <style>body{{font-family:Georgia,serif;text-align:center;border:12px double #345;padding:55px;margin:30px}}
-        h1{{font-size:38px;color:#234}}.name{{font-size:30px;font-weight:bold;margin:35px}}</style></head>
-        <body><h1>Certificate of Participation</h1><p>This certificate is proudly presented to</p>
-        <div class='name'>{participant['participant_name']}</div>
-        <p>for participating in <b>{participant['title']}</b>.</p>
-        <p>Certificate ID: {code}</p><p>Campus Operations Management System</p></body></html>"""
-        st.download_button(f"Download — {participant['participant_name']}", html,
-                           file_name=f"certificate_{participant['registration_id']}.html",
-                           mime="text/html", key=f"certificate_download_{participant['registration_id']}")
+
+            execute_write("""
+                INSERT INTO event_certificates (
+                    registration_id,
+                    certificate_code
+                )
+                VALUES (?, ?)
+            """, (
+                participant["registration_id"],
+                code
+            ))
+
+        html = f"""<!doctype html>
+<html>
+<head>
+<meta charset='utf-8'>
+<title>Certificate</title>
+<style>
+body {{
+    font-family: Georgia, serif;
+    text-align: center;
+    border: 12px double #345;
+    padding: 55px;
+    margin: 30px;
+}}
+h1 {{
+    font-size: 38px;
+    color: #234;
+}}
+.name {{
+    font-size: 30px;
+    font-weight: bold;
+    margin: 35px;
+}}
+</style>
+</head>
+<body>
+<h1>Certificate of Participation</h1>
+<p>This certificate is proudly presented to</p>
+<div class='name'>{participant['participant_name']}</div>
+<p>for participating in <b>{participant['title']}</b>.</p>
+<p>Certificate ID: {code}</p>
+<p>Campus Operations Management System</p>
+</body>
+</html>"""
+
+        st.download_button(
+            f"Download — {participant['participant_name']}",
+            html,
+            file_name=(
+                f"certificate_{participant['registration_id']}.html"
+            ),
+            mime="text/html",
+            key=f"certificate_download_{participant['registration_id']}"
+        )
 
 
+# ==================================================
+# 11. MAIN EVENT MANAGEMENT NAVIGATION
+# ==================================================
 
 def render_event_management(role):
 
@@ -1304,7 +1560,6 @@ def render_event_management(role):
 
         tabs = st.tabs([
             "Create Event",
-            "Event Approval",
             "Participant Management",
             "Event Scheduling",
             "Venue Booking",
@@ -1318,7 +1573,47 @@ def render_event_management(role):
             create_event_page(role)
 
         with tabs[1]:
+            participant_management_page(role)
+
+        with tabs[2]:
+            event_scheduling_page(role)
+
+        with tabs[3]:
+            venue_booking_page(role)
+
+        with tabs[4]:
+            qr_attendance_page(role)
+
+        with tabs[5]:
+            event_notifications_page(role)
+
+        with tabs[6]:
+            event_feedback_page(role)
+
+        with tabs[7]:
+            certificate_generation_page(role)
+
+    # HOD - FULL EVENT MANAGEMENT
+
+    elif role == "HOD":
+
+        tabs = st.tabs([
+            "Event Approval",
+            "Online Registration",
+            "Participant Management",
+            "Event Scheduling",
+            "Venue Booking",
+            "QR Attendance",
+            "Notifications",
+            "Feedback",
+            "Certificates"
+        ])
+
+        with tabs[0]:
             event_approval_page(role)
+
+        with tabs[1]:
+            online_registration_page(role)
 
         with tabs[2]:
             participant_management_page(role)
@@ -1328,12 +1623,16 @@ def render_event_management(role):
 
         with tabs[4]:
             venue_booking_page(role)
+
         with tabs[5]:
             qr_attendance_page(role)
+
         with tabs[6]:
             event_notifications_page(role)
+
         with tabs[7]:
             event_feedback_page(role)
+
         with tabs[8]:
             certificate_generation_page(role)
 
@@ -1367,18 +1666,22 @@ def render_event_management(role):
 
         with tabs[4]:
             venue_booking_page(role)
+
         with tabs[5]:
             qr_attendance_page(role)
+
         with tabs[6]:
             event_notifications_page(role)
+
         with tabs[7]:
             event_feedback_page(role)
+
         with tabs[8]:
             certificate_generation_page(role)
 
     # STUDENT
 
-    else:
+    elif role == "Student":
 
         tabs = st.tabs([
             "Online Registration",
@@ -1392,9 +1695,15 @@ def render_event_management(role):
 
         with tabs[1]:
             event_scheduling_page(role)
+
         with tabs[2]:
             event_notifications_page(role)
+
         with tabs[3]:
             event_feedback_page(role)
 
+    else:
 
+        st.warning(
+            "You are not authorized to access College Event Management."
+        )
