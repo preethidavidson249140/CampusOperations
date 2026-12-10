@@ -1,0 +1,115 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Campus Live Location</title>
+</head>
+
+<body>
+    <div id="status">Loading location component...</div>
+
+    <script type="module">
+        import { Streamlit } from
+            "https://unpkg.com/streamlit-component-lib@1.4.0/dist/index.js";
+
+        let watchId = null;
+        let isTracking = false;
+
+        const statusElement = document.getElementById("status");
+
+        function showStatus(message) {
+            statusElement.textContent = message;
+        }
+
+        function sendError(message) {
+            showStatus(message);
+
+            Streamlit.setComponentValue({
+                error: message
+            });
+        }
+
+        function stopTracking() {
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+
+            isTracking = false;
+            showStatus("Location sharing stopped.");
+        }
+
+        function startTracking() {
+            if (!navigator.geolocation) {
+                sendError(
+                    "Geolocation is not supported by this browser."
+                );
+                return;
+            }
+
+            if (isTracking) {
+                return;
+            }
+
+            isTracking = true;
+            showStatus("Requesting browser GPS permission...");
+
+            watchId = navigator.geolocation.watchPosition(
+                function(position) {
+                    showStatus("GPS location received.");
+
+                    Streamlit.setComponentValue({
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy: position.coords.accuracy,
+                        timestamp: position.timestamp
+                    });
+                },
+
+                function(error) {
+                    isTracking = false;
+                    watchId = null;
+
+                    const messages = {
+                        1: "Location permission was denied.",
+                        2: "Your current location is unavailable.",
+                        3: "Location request timed out."
+                    };
+
+                    sendError(
+                        messages[error.code] || error.message
+                    );
+                },
+
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 5000,
+                    timeout: 15000
+                }
+            );
+        }
+
+        function onRender(event) {
+            const args = event.detail.args || {};
+
+            if (args.enabled === true) {
+                startTracking();
+            } else {
+                stopTracking();
+            }
+
+            Streamlit.setFrameHeight(60);
+        }
+
+        Streamlit.events.addEventListener(
+            Streamlit.RENDER_EVENT,
+            onRender
+        );
+
+        Streamlit.setComponentReady();
+        Streamlit.setFrameHeight(60);
+    </script>
+</body>
+</html>
