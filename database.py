@@ -1,3 +1,4 @@
+
 from pathlib import Path
 import sqlite3
 
@@ -6,7 +7,7 @@ DB_PATH = BASE_DIR / "campus.db"
 
 
 def get_connection():
-    """Return a configured SQLite connection to the shared campus database."""
+    """Return a configured connection to the shared campus database."""
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -15,13 +16,14 @@ def get_connection():
 
 def initialize_database():
     """
-    Create only tables owned by this starter project when absent.
-    Never drops, replaces, or clears existing tables or records.
+    Create required campus tables if absent.
+    Never drops or clears existing records.
     """
+
     with get_connection() as conn:
+
         conn.execute("PRAGMA journal_mode = WAL")
 
-        # Migration tracking is additive and does not alter existing tables.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
@@ -29,7 +31,51 @@ def initialize_database():
             )
         """)
 
-        # Module 2: Classroom Information.
+        # =================================================
+        # STUDENT MANAGEMENT
+        # =================================================
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS latecomer_students (
+                student_id TEXT PRIMARY KEY,
+                student_name TEXT NOT NULL,
+                department TEXT NOT NULL,
+                semester TEXT,
+                parent_phone TEXT,
+                student_phone TEXT,
+                photo_path TEXT,
+                batch TEXT
+            )
+        """)
+
+        student_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(latecomer_students)"
+            ).fetchall()
+        }
+
+        student_migrations = {
+            "student_name": "TEXT",
+            "department": "TEXT",
+            "semester": "TEXT",
+            "parent_phone": "TEXT",
+            "student_phone": "TEXT",
+            "photo_path": "TEXT",
+            "batch": "TEXT"
+        }
+
+        for column, definition in student_migrations.items():
+            if column not in student_columns:
+                conn.execute(
+                    f"ALTER TABLE latecomer_students "
+                    f"ADD COLUMN {column} {definition}"
+                )
+
+        # =================================================
+        # CLASSROOMS
+        # =================================================
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS classrooms (
                 room_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,7 +84,9 @@ def initialize_database():
                 capacity INTEGER NOT NULL CHECK (capacity > 0),
                 amenities TEXT NOT NULL DEFAULT '',
                 live_status TEXT NOT NULL DEFAULT 'Available'
-                    CHECK (live_status IN ('Available', 'Occupied', 'Unavailable')),
+                    CHECK (live_status IN (
+                        'Available', 'Occupied', 'Unavailable'
+                    )),
                 room_type TEXT NOT NULL DEFAULT 'Classroom'
                     CHECK (room_type IN ('Classroom', 'Laboratory')),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -51,7 +99,9 @@ def initialize_database():
             VALUES (1)
         """)
 
-        # Module 3: College Event Management (Migration 2).
+        # =================================================
+        # EVENTS
+        # =================================================
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS events (
@@ -67,7 +117,9 @@ def initialize_database():
                     max_participants IS NULL OR max_participants > 0
                 ),
                 registration_type TEXT NOT NULL DEFAULT 'Individual'
-                    CHECK (registration_type IN ('Individual', 'Team', 'Both')),
+                    CHECK (registration_type IN (
+                        'Individual', 'Team', 'Both'
+                    )),
                 status TEXT NOT NULL DEFAULT 'Pending'
                     CHECK (status IN (
                         'Pending', 'Approved', 'Rejected',
@@ -203,8 +255,10 @@ def initialize_database():
             VALUES (2)
         """)
 
+        # =================================================
+        # HALL BOOKING
+        # =================================================
 
-        # Additive tables for Hall Booking and Complaint Management.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS hall_bookings (
                 booking_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -215,13 +269,20 @@ def initialize_database():
                 start_time TEXT NOT NULL,
                 end_time TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'Pending'
-                    CHECK (status IN ('Pending','Approved','Rejected','Cancelled')),
+                    CHECK (status IN (
+                        'Pending', 'Approved', 'Rejected', 'Cancelled'
+                    )),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (room_id) REFERENCES classrooms(room_id)
                     ON DELETE RESTRICT,
                 CHECK (end_time > start_time)
             )
         """)
+
+        # =================================================
+        # COMPLAINTS
+        # =================================================
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS complaints (
                 complaint_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -231,9 +292,13 @@ def initialize_database():
                 location TEXT NOT NULL,
                 description TEXT NOT NULL,
                 priority TEXT NOT NULL DEFAULT 'Normal'
-                    CHECK (priority IN ('Low','Normal','High','Urgent')),
+                    CHECK (priority IN (
+                        'Low', 'Normal', 'High', 'Urgent'
+                    )),
                 status TEXT NOT NULL DEFAULT 'Open'
-                    CHECK (status IN ('Open','In Progress','Resolved','Rejected')),
+                    CHECK (status IN (
+                        'Open', 'In Progress', 'Resolved', 'Rejected'
+                    )),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
@@ -246,7 +311,7 @@ def fetch_all(query, params=()):
 
 
 def execute_write(query, params=()):
-    """Execute one write statement atomically and return its cursor metadata."""
+    """Execute one write statement atomically."""
     with get_connection() as conn:
         cursor = conn.execute(query, params)
         return cursor.lastrowid, cursor.rowcount
