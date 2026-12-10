@@ -13,35 +13,39 @@ from my_modules.gate_pass import render_gate_pass
 
 
 # ==================================================
-# PAGE CONFIGURATION
+# 1. PAGE CONFIGURATION
 # ==================================================
 
 st.set_page_config(
-    page_title="Campus Operations",
+    page_title="Campus Operations Management System",
     page_icon="🏫",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
 
 # ==================================================
-# DATABASE INITIALIZATION
+# 2. DATABASE INITIALIZATION
 # ==================================================
 
 initialize_database()
 
 
 # ==================================================
-# MAIN HEADER
+# 3. MAIN HEADER
 # ==================================================
 
 st.title("🏫 Campus Operations Management System")
-st.caption("One Campus. One Platform. Everything Connected.")
+
+st.caption(
+    "One Campus. One Platform. Everything Connected."
+)
 
 st.divider()
 
 
 # ==================================================
-# ROLE-BASED NAVIGATION
+# 4. ROLE-BASED MODULE ACCESS
 # ==================================================
 
 role_pages = {
@@ -112,7 +116,7 @@ role_pages = {
 
 
 # ==================================================
-# SIDEBAR
+# 5. SIDEBAR NAVIGATION
 # ==================================================
 
 with st.sidebar:
@@ -120,13 +124,14 @@ with st.sidebar:
     st.header("🏫 Campus Navigation")
 
     st.warning(
-        "Local testing only. "
-        "The role selector is not secure authentication."
+        "Development Mode: Role selection is for testing only. "
+        "It is not secure authentication."
     )
 
     role = st.selectbox(
         "Select Test Role",
-        list(role_pages.keys())
+        list(role_pages.keys()),
+        key="selected_role"
     )
 
     st.caption(f"Current Role: {role}")
@@ -139,7 +144,8 @@ with st.sidebar:
 
     page = st.radio(
         "Select a Module",
-        available_pages
+        available_pages,
+        key=f"module_{role}"
     )
 
     st.divider()
@@ -149,7 +155,7 @@ with st.sidebar:
 
 
 # ==================================================
-# MODULE PAGE ROUTING
+# 6. MODULE ROUTING
 # ==================================================
 
 if page == "Student Management":
@@ -185,3 +191,15 @@ elif page == "Latecomer Management":
 elif page == "GPS Gate Pass":
 
     render_gate_pass(role)
+
+
+# ==================================================
+# 7. FOOTER
+# ==================================================
+
+st.divider()
+
+st.caption(
+    "Campus Operations Management System | "
+    "Integrated Campus Management Platform"
+)
